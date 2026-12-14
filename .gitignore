@@ -1,0 +1,12 @@
+MyWord.exe
+*.pdb
+result.txt
+overwrite-result.txt
+sample.*
+SHA256.txt
+testdata/
+release/
+.vs/
+*.user
+Thumbs.db
+Desktop.ini

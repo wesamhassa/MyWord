@@ -1,0 +1,60 @@
+name: Build MyWord
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build
+        shell: cmd
+        run: build.cmd
+      - name: Test documents and require atomic replacement
+        shell: pwsh
+        run: |
+          $p = Start-Process .\MyWord.exe -ArgumentList '--test' -WindowStyle Hidden -Wait -PassThru
+          Get-Content result.txt
+          if ($p.ExitCode -ne 0 -or (Get-Content result.txt -Raw).Trim() -ne 'PASS') { throw 'Document tests failed' }
+          if ((Get-Content overwrite-result.txt -Raw).Trim() -ne 'REPLACED') { throw 'Atomic replacement failed on this runner' }
+      - name: Recover after forced termination
+        shell: pwsh
+        run: ./test-recovery.ps1
+      - name: Package
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory release | Out-Null
+          Copy-Item MyWord.exe,README.md,CHANGELOG.md release
+          ./generate_sha256.ps1 -Exe ./release/MyWord.exe
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MyWord-Windows
+          path: release/
+          if-no-files-found: error
+  release:
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: MyWord-Windows
+          path: release/
+      - name: Publish tested files
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          gh release create "$RELEASE_TAG" release/MyWord.exe release/SHA256.txt release/README.md --verify-tag --notes-file release/CHANGELOG.md
